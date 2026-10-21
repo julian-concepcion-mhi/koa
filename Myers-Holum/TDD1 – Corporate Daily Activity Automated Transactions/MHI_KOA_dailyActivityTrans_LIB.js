@@ -206,10 +206,9 @@ define(['N/search', 'N/record', 'N/runtime'],
          * Function to retrieve search result from the UC searches
          * @param {String} searchId - mapped UC search id
          * @param {Array} ucSeachResultArr - main array in get input data to store all UC search results
-         * @param {Number} runHistId - Run history ID
          * @param {Number} ucNum - UC number identifier
          */
-        const getSearchResult = (searchId, ucSeachResultArr, runHistId, ucNum) => {
+        const getSearchResult = (searchId, ucSeachResultArr, ucNum) => {
 
             let searchObj = search.load({id: searchId});
             let searchCount = searchObj.runPaged().count;
@@ -232,8 +231,7 @@ define(['N/search', 'N/record', 'N/runtime'],
 
                         ucNum,
                         id,
-                        type,
-                        runHistId
+                        type
                     };
 
                     for (let y = 0; y < searchCols.length; y++) {
@@ -2267,31 +2265,13 @@ define(['N/search', 'N/record', 'N/runtime'],
 
                     let mrTaskId = getCurrentTaskId();
 
-                    runHistRecObj.setValue('name', `Run ${currDate} — Daily Activity Downstream`);
+                    runHistRecObj.setValue('name', `Run ${currDate} — Daily Activity Downstream — ${params.tranDate}`);
                     runHistRecObj.setValue('custrecord_mhi_koa_runhist_script', 1); //Daily Activity Downstream
                     runHistRecObj.setValue('custrecord_mhi_koa_runhist_run_id', mrTaskId);
-                    runHistRecObj.setValue('custrecord_mhi_koa_runhist_biz_date', currDate);
+                    runHistRecObj.setValue('custrecord_mhi_koa_runhist_biz_date', new Date(params.tranDate));
                     runHistRecObj.setValue('custrecord_mhi_koa_runhist_start', currDate);
 
                     runHistId = runHistRecObj.save({ignoreMandatoryFields: true});
-                
-                // Logic for updating the Run History record during the getInput stage
-                } else if (action == 'update') {
-
-                    if (params.status == 'Failed') {
-
-                        let runHistRecObj = record.load({
-                            type: 'customrecord_mhi_koa_txn_runhist',
-                            id: params.runHistId,
-                            isDynamic: true
-                        });
-
-                        runHistRecObj.setValue('custrecord_mhi_koa_runhist_end', currDate);
-                        runHistRecObj.setValue('custrecord_mhi_koa_runhist_status', 3); //Failed
-                        runHistRecObj.setValue('custrecord_mhi_koa_runhist_fail_detail', params.errorMsg);
-
-                        runHistId = runHistRecObj.save({ignoreMandatoryFields: true});
-                    }
                 }
 
             // Logic for updating the Run History record during the summary stage

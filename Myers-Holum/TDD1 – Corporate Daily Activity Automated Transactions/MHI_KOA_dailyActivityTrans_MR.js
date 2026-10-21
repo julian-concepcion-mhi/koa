@@ -23,13 +23,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
 
             log.debug('Get Input');
 
-            let runHistId;
-
             try {
-
-                runHistId = LIB.createOrUpdateRunHistory('getInput', 'create');
-                //runHistId = 1508;
-                log.audit('Get Input - Run History ID', runHistId);
 
                 const CONFIG = LIB.getConfig();
                 log.debug('Get Input - Config', CONFIG);
@@ -53,7 +47,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             
                             log.debug('Get Input - UC1 Search ID', uc1SearchId);
 
-                            LIB.getSearchResult(uc1SearchId, ucSeachResultArr, runHistId, 1);
+                            LIB.getSearchResult(uc1SearchId, ucSeachResultArr, 1);
 
                         } else {
 
@@ -68,7 +62,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             
                             log.audit('Get Input - UC2 Search ID', uc2SearchId);
 
-                            LIB.getSearchResult(uc2SearchId, ucSeachResultArr, runHistId, 2);
+                            LIB.getSearchResult(uc2SearchId, ucSeachResultArr, 2);
 
                         } else {
 
@@ -83,7 +77,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             
                             log.debug('Get Input - UC3 Search ID', uc3SearchId);
 
-                            LIB.getSearchResult(uc3SearchId, ucSeachResultArr, runHistId, 3);
+                            LIB.getSearchResult(uc3SearchId, ucSeachResultArr, 3);
 
                         } else {
 
@@ -98,7 +92,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             
                             log.debug('Get Input - UC4 Search ID', uc4SearchId);
 
-                            LIB.getSearchResult(uc4SearchId, ucSeachResultArr, runHistId, 4);
+                            LIB.getSearchResult(uc4SearchId, ucSeachResultArr, 4);
 
                         } else {
 
@@ -113,7 +107,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             
                             log.debug('Get Input - UC6 Search ID', uc6SearchId);
 
-                            LIB.getSearchResult(uc6SearchId, ucSeachResultArr, runHistId, 6);
+                            LIB.getSearchResult(uc6SearchId, ucSeachResultArr, 6);
 
                         } else {
 
@@ -128,7 +122,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             
                             log.debug('Get Input - UC7 Search ID', uc7SearchId);
 
-                            LIB.getSearchResult(uc7SearchId, ucSeachResultArr, runHistId, 7);
+                            LIB.getSearchResult(uc7SearchId, ucSeachResultArr, 7);
 
                         } else {
 
@@ -144,7 +138,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             
                             log.debug('Get Input - TDD2 UC2 Search ID', tdd2UC2SearchId);
 
-                            LIB.getSearchResult(tdd2UC2SearchId, ucSeachResultArr, runHistId, '2_2');
+                            LIB.getSearchResult(tdd2UC2SearchId, ucSeachResultArr, '2_2');
 
                         } else {
 
@@ -155,7 +149,23 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                     log.audit('Get Input - All UC Search Result Count', ucSeachResultArr.length);
                     
                     if (ucSeachResultArr.length) {
-                        
+
+                        //Create one Run History per transaction date and tag each search result with it
+                        let runHistByDate = {};
+
+                        ucSeachResultArr.forEach((searchResult) => {
+
+                            let tranDate = LIB.getValue(searchResult, 'trandate', false);
+
+                            if (!runHistByDate[tranDate]) {
+                                runHistByDate[tranDate] = LIB.createOrUpdateRunHistory('getInput', 'create', {tranDate});
+                            }
+
+                            searchResult.runHistId = runHistByDate[tranDate];
+                        });
+
+                        log.audit('Get Input - Run History IDs by Date', runHistByDate);
+
                         return ucSeachResultArr;
 
                     } else {
@@ -175,15 +185,6 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
             } catch (error) {
                 
                 log.error('Get Input - Error', error.message);
-
-                let runHistParam = {
-
-                    runHistId,
-                    status: 'Failed',
-                    errorMsg: error.message
-                }
-                
-                runHistId = LIB.createOrUpdateRunHistory('getInput', 'update', runHistParam);
             }
         }
 
@@ -383,13 +384,9 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                 
                 log.debug('Summary');
 
-                let runHistId;
-                let countSuccess = 0;
-                let countFailed = 0;
-                let countJEsCreated = 0;
-                let failuresArr = [];
+                let runHistCountsObj = {};
 
-                //Get total counts of successes and failures, and log the failures for review
+                //Get total counts of successes and failures per Run History, and log the failures for review
                 summaryContext.output.iterator().each(function (key, value){
 
                     log.debug('Summary - Key: ' + key, value);
@@ -397,40 +394,49 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                     let valueParsed = JSON.parse(value);
                     let srcTranArr = valueParsed.srcTranArr;
                     let createdTranArr = valueParsed.createdTranArr;
+                    let runHistId = valueParsed.runHistId;
 
-                    runHistId = valueParsed.runHistId;
+                    if (!runHistCountsObj[runHistId]) {
+
+                        runHistCountsObj[runHistId] = {
+
+                            runHistId,
+                            countSuccess: 0,
+                            countFailed: 0,
+                            countJEsCreated: 0,
+                            failuresArr: []
+                        };
+                    }
+
+                    let runHistCounts = runHistCountsObj[runHistId];
 
                     if (key != 'Failed') {
 
-                        countSuccess = countSuccess + srcTranArr.length;
-                        countJEsCreated = countJEsCreated + createdTranArr.length;
+                        runHistCounts.countSuccess = runHistCounts.countSuccess + srcTranArr.length;
+                        runHistCounts.countJEsCreated = runHistCounts.countJEsCreated + createdTranArr.length;
 
                     } else {
 
-                        countFailed = countFailed + srcTranArr.length;
+                        runHistCounts.countFailed = runHistCounts.countFailed + srcTranArr.length;
 
-                        failuresArr.push(valueParsed.errorMsg);
+                        runHistCounts.failuresArr.push(valueParsed.errorMsg);
                     }
 
                     return true;
                 });
 
-                log.audit('Summary - Counts', 'Success: ' + countSuccess + ' | Failed: ' + countFailed + '| Total: ' + (countSuccess + countFailed) + ' | Transactions Created: ' + countJEsCreated);
-                log.debug('Summary - Failures', failuresArr);
+                //Update each Run History record with its summary counts and failures
+                for (let runHistId in runHistCountsObj) {
 
-                //Update the Run History record with the summary counts and failures
-                if (runHistId) {
+                    let runHistParam = runHistCountsObj[runHistId];
 
-                    let runHistParam = {
+                    log.audit('Summary - Counts | Run History ID: ' + runHistId, 'Success: ' + runHistParam.countSuccess + ' | Failed: ' + runHistParam.countFailed + '| Total: ' + (runHistParam.countSuccess + runHistParam.countFailed) + ' | Transactions Created: ' + runHistParam.countJEsCreated);
+                    log.debug('Summary - Failures | Run History ID: ' + runHistId, runHistParam.failuresArr);
 
-                        runHistId,
-                        countSuccess,
-                        countFailed,
-                        countJEsCreated,
-                        failuresArr
+                    if (runHistId && runHistId != 'undefined') {
+
+                        LIB.createOrUpdateRunHistory('summary', 'update', runHistParam);
                     }
-                    
-                    runHistId = LIB.createOrUpdateRunHistory('summary', 'update', runHistParam);
                 }
 
             } catch (error) {
