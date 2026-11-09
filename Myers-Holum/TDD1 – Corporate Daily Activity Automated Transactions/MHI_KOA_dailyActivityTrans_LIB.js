@@ -1,9 +1,9 @@
 /**
  * @NApiVersion 2.1
  */
-define(['N/search', 'N/record', 'N/runtime'],
-    
-    (search, record, runtime) => {
+define(['N/search', 'N/record', 'N/runtime', 'N/format'],
+
+    (search, record, runtime, format) => {
 
         //--------------------------------------------------------------- HELPER FUNCTIONS ----------------------------------------------------------------//
         /**
@@ -95,7 +95,9 @@ define(['N/search', 'N/record', 'N/runtime'],
                             search.createColumn({name: "custrecord_mhi_koa_txn_gl_rwd_liability", label: "Rewards Liability"}),
                             search.createColumn({name: "custrecord_mhi_koa_txn_gl_don_clg", label: "Donations Clearing"}),
                             search.createColumn({name: "custrecord_mhi_koa_txn_gl_item", label: "Item"}),
-                            search.createColumn({name: "custrecord_mhi_koa_txn_gl_cont_exp", label: "Expense"})
+                            search.createColumn({name: "custrecord_mhi_koa_txn_gl_cont_exp", label: "Expense"}),
+                            search.createColumn({name: "custrecord_mhi_koa_txn_gl_inv_asset", label: "Inventory Asset"}),
+                            search.createColumn({name: "custrecord_mhi_koa_txn_gl_cogs", label: "Cost Of Goods Sold"})
                         ]
                     });
 
@@ -121,6 +123,8 @@ define(['N/search', 'N/record', 'N/runtime'],
                                 ucNum = 'UC3';
                             } else if (useCaseText.includes('TDD1 - UC4')) {
                                 ucNum = 'UC4';
+                            } else if (useCaseText.includes('TDD1 - UC5')) {
+                                ucNum = 'UC5';
                             } else if (useCaseText.includes('TDD1 - UC6')) {
                                 ucNum = 'UC6';
                             } else if (useCaseText.includes('TDD1 - UC7')) {
@@ -144,6 +148,8 @@ define(['N/search', 'N/record', 'N/runtime'],
                             let donationsClearingAccntId = result.getValue(glSettingSearchCols[9]);
                             let invoiceItemId = result.getValue(glSettingSearchCols[10]);
                             let expenseItemId = result.getValue(glSettingSearchCols[11]);
+                            let invAssetAccntId = result.getValue(glSettingSearchCols[12]);
+                            let cogsAccntId = result.getValue(glSettingSearchCols[13]);
 
                             if (ucNum) {
 
@@ -159,7 +165,9 @@ define(['N/search', 'N/record', 'N/runtime'],
                                     rLiabilityAccntId,
                                     donationsClearingAccntId,
                                     invoiceItemId,
-                                    expenseItemId
+                                    expenseItemId,
+                                    invAssetAccntId,
+                                    cogsAccntId
                                 });
                             }
 
@@ -322,6 +330,18 @@ define(['N/search', 'N/record', 'N/runtime'],
                 }
                 
             } else if (ucNum == 4) {
+
+                let fromSubId = getValue(mapValuesParsed, 'subsidiarynohierarchy', false);
+                let campGroundId = getValue(mapValuesParsed, 'line.cseg_koa_cpg', false);
+                let date = getValue(mapValuesParsed, 'trandate', false);
+                log.debug('Map - Generate Key', `UC Num: ${ucNum} | From Sub: ${fromSubId} | Camp Ground: ${campGroundId} | Date: ${date}`);
+
+                if (fromSubId && campGroundId) {
+                    
+                    key = `${ucNum}_${fromSubId}_${campGroundId}_${date}`;
+                }
+                
+            } else if (ucNum == 5) {
 
                 let fromSubId = getValue(mapValuesParsed, 'subsidiarynohierarchy', false);
                 let campGroundId = getValue(mapValuesParsed, 'line.cseg_koa_cpg', false);
@@ -1138,6 +1158,216 @@ define(['N/search', 'N/record', 'N/runtime'],
                 } else {
 
                     throw new Error('No GL Settings found for UC4.');
+                }
+
+            } catch (error) {
+
+                //let errorMsg = `Reduce Error: ${error.message} | Source Tran + Line Keys: ${srcTranLinkeyArr.join(', ')}`;
+                let errorMsg = `Reduce Error: ${error.message} | Key: ${reduceKey}`;
+
+                log.error('Reduce - JE Data Preparation Error', errorMsg);
+
+                return {
+
+                    status: 'Failed',
+                    errorMsg,
+                    srcTranArr,
+                    runHistId
+                }
+            }
+        }
+
+        /**
+         * Function to handle UC5 Beverage Inventory / COGS Estimate JE
+         * @param {String} reduceKey - reduce key
+         * @param {Array} reduceValues - Array of reduced values for Donation Roundups & Fundraisers
+         * @param {String} mrTaskId - The ID of the current map/reduce task
+         * 
+         * @returns {Object} - Object containing the status, Invoice and Vendor Bill ID, source transaction array, and run history ID
+         */
+        const handleUC5_handleBeverageCOGSJE = (reduceKey, reduceValues, mrTaskId) => {
+
+            const CONFIG = getConfig();
+            let configObj = CONFIG.configObj;
+            let glSettings = CONFIG.glSettings;
+            
+            let fromSubId;
+            let bevSubId;
+            let campGroundId;
+            let tranDate;
+            let runHistId;
+
+            let srcTranArr = [];
+            let srcTranLinkeyArr = [];
+            
+            //Loop through grouped transaction lines
+            for (let x = 0; x < reduceValues.length; x++) {
+                
+                let reduceValuesParsed = JSON.parse(reduceValues[x]);
+                let tranLine = JSON.parse(reduceValuesParsed.tranLine);
+
+                fromSubId = getValue(tranLine, 'subsidiarynohierarchy', false);
+                bevSubId = getValue(tranLine, 'custrecord_koa_cpg_bevco', false);
+                campGroundId = getValue(tranLine, 'line.cseg_koa_cpg', false);
+                tranDate = getValue(tranLine, 'trandate', false);
+
+                //Get unique source tran IDs
+                let srcTranId = tranLine.id;
+                if (!srcTranArr.includes(srcTranId)) {
+                    srcTranArr.push(srcTranId);
+                }
+
+                //Get unique source tran IDs and line unique keys. For error messaging purposes
+                let srcTranLineId = tranLine.lineuniquekey.value;
+                let tranLineUniqueKey = `${srcTranId}_${srcTranLineId}`;
+                if (!srcTranLinkeyArr.includes(tranLineUniqueKey)) {
+                    srcTranLinkeyArr.push(tranLineUniqueKey);
+                }
+
+                runHistId = tranLine.runHistId;
+            }
+
+            try {
+
+                //Get GL settings associated with the use case
+                let ucGLsettings = glSettings['UC5'];
+                if (ucGLsettings) {
+
+                    if (fromSubId && bevSubId) {
+
+                        //Define JE header data
+                        let jeHeader = {};
+                            jeHeader.subsidiary = fromSubId;
+                            jeHeader.trandate = new Date(tranDate);
+                            jeHeader.custbody_mhi_koa_run_id = mrTaskId;
+                            jeHeader.custbody_mhi_koa_parent_txn = srcTranArr;
+                            jeHeader.custbody_mhi_koa_run_hist = runHistId;
+                            jeHeader.memo = 'Beverage Inventory / COGS Estimate Journal';
+                        
+                        let jeLinesArr = [];
+                        
+                        for (let x = 0; x < reduceValues.length; x++) {
+                            
+                            let reduceValuesParsed = JSON.parse(reduceValues[x]);
+                            let tranLine = JSON.parse(reduceValuesParsed.tranLine);
+                            
+                            let amt = getValue(tranLine, 'formulacurrency', false);
+                                amt = (amt) ? Math.abs(parseFloat(amt)) : 0.00;
+
+                            let accountId = getValue(tranLine, 'account', false);
+                            
+                            let mappedGLsettings = ucGLsettings.find(setting => setting.cogsAccntId == accountId);
+                            let mappedAccntId = mappedGLsettings.invAssetAccntId;
+
+                            if (mappedAccntId) {
+
+                                let campGroundId = getValue(tranLine, 'line.cseg_koa_cpg', false);
+                                let deptId = getValue(tranLine, 'departmentnohierarchy', false);
+
+                                //Originating Subsidiary Inv. Asset Line
+                                jeLinesArr.push({
+                                    
+                                    linesubsidiary: fromSubId,
+                                    account: mappedAccntId,
+                                    debit: amt,
+                                    memo: 'Estimated COGS (Campground COGS % of Sales)',
+                                    cseg_koa_cpg: campGroundId,
+                                    department: (deptId) ? deptId : null
+                                });
+
+                                //Originating Subsidiary COGS Line
+                                jeLinesArr.push({
+                                    
+                                    linesubsidiary: fromSubId,
+                                    account: accountId,
+                                    credit: amt,
+                                    memo: 'Estimated COGS (Campground COGS % of Sales)',
+                                    cseg_koa_cpg: campGroundId,
+                                    department: (deptId) ? deptId : null
+                                });
+
+                                //Beverage Vendor Subsidiary Inv. Asset Line
+                                jeLinesArr.push({
+                                    
+                                    linesubsidiary: bevSubId,
+                                    account: mappedAccntId,
+                                    credit: amt,
+                                    memo: 'Estimated COGS (Campground COGS % of Sales)',
+                                    cseg_koa_cpg: campGroundId,
+                                    department: (deptId) ? deptId : null
+                                });
+
+                                //Beverage Vendor Subsidiary COGS Line
+                                jeLinesArr.push({
+                                    
+                                    linesubsidiary: bevSubId,
+                                    account: accountId,
+                                    debit: amt,
+                                    memo: 'Estimated COGS (Campground COGS % of Sales)',
+                                    cseg_koa_cpg: campGroundId,
+                                    department: (deptId) ? deptId : null
+                                });
+
+                            } else {
+
+                                throw new Error(`Missing mapped Inventory Asset Account for COGS Account ID: ${accountId}`);
+                            }
+                        }
+
+                        let jeResult = createJE(jeHeader, jeLinesArr, 5);
+                        if (jeResult.status == 'Success') {
+
+                            log.audit('Reduce - Created JE ID', jeResult.jeRecId);
+
+                            if (jeResult.jeRecId) {
+                                
+                                //Update the source transactions with the created JE ID
+                                for (let x = 0; x < srcTranArr.length; x++) {
+
+                                    let srcTranId = srcTranArr[x];
+
+                                    record.submitFields({
+                                        type: 'journalentry',
+                                        id: srcTranId,
+                                        values: {
+                                            custbody_mhi_koa_beverage_cogs_je: jeResult.jeRecId
+                                        }
+                                    });
+                                }
+
+                                return {
+
+                                    status: 'Success',
+                                    createTranArr: [jeResult.jeRecId],
+                                    srcTranArr,
+                                    runHistId
+                                }
+                            }
+
+                        } else {
+
+                            //let errorMsg = `Reduce Error: ${jeResult.errorMsg} | Source Tran + Line Keys: ${srcTranLinkeyArr.join(', ')}`;
+                            let errorMsg = `Reduce Error: ${jeResult.errorMsg} | Key: ${reduceKey}`;
+
+                            log.error('Reduce - JE Creation Error', errorMsg);
+
+                            return {
+
+                                status: 'Failed',
+                                errorMsg,
+                                srcTranArr,
+                                runHistId
+                            }
+                        }
+
+                    } else {
+
+                        throw new Error("Missing originating subsidiary or beverage vendor subsidiary.");
+                    }
+
+                } else {
+
+                    throw new Error('No GL Settings found for UC5.');
                 }
 
             } catch (error) {
@@ -2268,7 +2498,8 @@ define(['N/search', 'N/record', 'N/runtime'],
                     runHistRecObj.setValue('name', `Run ${currDate} — Daily Activity Downstream — ${params.tranDate}`);
                     runHistRecObj.setValue('custrecord_mhi_koa_runhist_script', 1); //Daily Activity Downstream
                     runHistRecObj.setValue('custrecord_mhi_koa_runhist_run_id', mrTaskId);
-                    runHistRecObj.setValue('custrecord_mhi_koa_runhist_biz_date', new Date(params.tranDate));
+                    //Parse with format so it works with any user date format
+                    runHistRecObj.setValue('custrecord_mhi_koa_runhist_biz_date', format.parse({value: params.tranDate, type: format.Type.DATE}));
                     runHistRecObj.setValue('custrecord_mhi_koa_runhist_start', currDate);
 
                     runHistId = runHistRecObj.save({ignoreMandatoryFields: true});
@@ -2306,7 +2537,8 @@ define(['N/search', 'N/record', 'N/runtime'],
 
                     if (params.failuresArr && params.failuresArr.length > 0) {
 
-                        runHistRecObj.setValue('custrecord_mhi_koa_runhist_fail_detail', params.failuresArr.join('\n'));
+                        //Limit to 4000 characters, the field limit
+                        runHistRecObj.setValue('custrecord_mhi_koa_runhist_fail_detail', params.failuresArr.join('\n').substring(0, 4000));
                     }
 
                     runHistId = runHistRecObj.save({ignoreMandatoryFields: true});
@@ -2329,6 +2561,7 @@ define(['N/search', 'N/record', 'N/runtime'],
             handleUC1_GiftCardRedemptionICJE,
             handleUC3_RewardsRedemptionICJE,
             handleUC4_handleDonationICJE,
+            handleUC5_handleBeverageCOGSJE,
             handleUC6_handleBeverageSalesInvBillPair,
             handleUC7_handleConcessionFeeInvBillPair,
             handleTDD2UC2_RewardsRedemptionICJE,

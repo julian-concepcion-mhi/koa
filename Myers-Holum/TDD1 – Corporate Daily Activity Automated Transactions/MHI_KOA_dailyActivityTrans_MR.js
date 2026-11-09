@@ -100,6 +100,21 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                         }
                     }
 
+                    if (configObj.boolActive_UC5) {
+                        
+                        let uc5SearchId = CURR_SCRIPT_OBJ.getParameter(SEARCH_PARAM_MAPPING['UC5']);
+                        if (uc5SearchId) {
+                            
+                            log.debug('Get Input - UC5 Search ID', uc5SearchId);
+
+                            LIB.getSearchResult(uc5SearchId, ucSeachResultArr, 5);
+
+                        } else {
+
+                            log.error('No UC5 Search ID Found');
+                        }
+                    }
+
                     if (configObj.boolActive_UC6) {
                         
                         let uc6SearchId = CURR_SCRIPT_OBJ.getParameter(SEARCH_PARAM_MAPPING['UC6']);
@@ -159,6 +174,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
 
                             if (!runHistByDate[tranDate]) {
                                 runHistByDate[tranDate] = LIB.createOrUpdateRunHistory('getInput', 'create', {tranDate});
+                                //runHistByDate[tranDate] = 1;
                             }
 
                             searchResult.runHistId = runHistByDate[tranDate];
@@ -278,7 +294,7 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                     let firstIndex = JSON.parse(reduceValues[0]); 
                     let firstIndexTranLine = JSON.parse(firstIndex.tranLine);
 
-                    if (firstIndexTranLine.ucNum == 1 || firstIndexTranLine.ucNum == 3 || firstIndexTranLine.ucNum == 4 || firstIndexTranLine.ucNum == 6 || firstIndexTranLine.ucNum == 7/*  || firstIndexTranLine.ucNum == '2_2' */) {
+                    if (firstIndexTranLine.ucNum == 1 || firstIndexTranLine.ucNum == 3 || firstIndexTranLine.ucNum == 4 || firstIndexTranLine.ucNum == 5 || firstIndexTranLine.ucNum == 6 || firstIndexTranLine.ucNum == 7/*  || firstIndexTranLine.ucNum == '2_2' */) {
                         
                         let fromSub = LIB.getValue(firstIndexTranLine, 'subsidiarynohierarchy', true);
                         let campGround = LIB.getValue(firstIndexTranLine, 'line.cseg_koa_cpg', true);
@@ -294,6 +310,8 @@ define(['N/runtime', './MHI_KOA_dailyActivityTrans_LIB.js'],
                             result = LIB.handleUC3_RewardsRedemptionICJE(reduceKey, reduceValues, mrTaskId);
                         } else if (firstIndexTranLine.ucNum == 4) {
                             result = LIB.handleUC4_handleDonationICJE(reduceKey, reduceValues, mrTaskId);
+                        } else if (firstIndexTranLine.ucNum == 5) {
+                            result = LIB.handleUC5_handleBeverageCOGSJE(reduceKey, reduceValues, mrTaskId);
                         } else if (firstIndexTranLine.ucNum == 6) {
                             result = LIB.handleUC6_handleBeverageSalesInvBillPair(reduceKey, reduceValues, mrTaskId);
                         } else if (firstIndexTranLine.ucNum == 7) {
