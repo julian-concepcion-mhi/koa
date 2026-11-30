@@ -2183,7 +2183,10 @@ define(['N/search', 'N/record', 'N/runtime', 'N/format'],
 
                         invoiceRecObj.setValue({fieldId: key, value: invoiceHeader[key]});
                     }
-                    
+
+                    //Set Invoice Type to Non-Royalty
+                    invoiceRecObj.setValue('custbody_mhi_koa_invtype', 2);
+
                     //Set Invoice Line values
                     if (ucNum == 6) {
                         
