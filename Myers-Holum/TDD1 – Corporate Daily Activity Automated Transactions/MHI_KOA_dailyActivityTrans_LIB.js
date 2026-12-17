@@ -1466,7 +1466,7 @@ define(['N/search', 'N/record', 'N/runtime', 'N/format'],
 
                     //Create Invoice
                     let invoiceResult = createInvoice(invoiceHeader, reduceValues, ucGLsettings, existingInvoiceId, 6);
-                    let invoiceTranId = getInvoiceTranId(invoiceResult.invoiceRecId);
+                    let invoiceTranId = getInvoiceData(invoiceResult.invoiceRecId).tranId;
 
                     //Define Vendor Bill header data
                     let vbHeader = {};
@@ -1631,7 +1631,9 @@ define(['N/search', 'N/record', 'N/runtime', 'N/format'],
 
                     //Create Invoice
                     let invoiceResult = createInvoice(invoiceHeader, reduceValues, ucGLsettings, existingInvoiceId, 7);
-                    let invoiceTranId = getInvoiceTranId(invoiceResult.invoiceRecId);
+                    let invoiceData = getInvoiceData(invoiceResult.invoiceRecId);
+                    let invoiceTranId = invoiceData.tranId;
+                    let invoiceTotal = invoiceData.total;
 
                     //Define Vendor Bill header data
                     let vbHeader = {};
@@ -1645,7 +1647,7 @@ define(['N/search', 'N/record', 'N/runtime', 'N/format'],
                         vbHeader.tranid = invoiceTranId;
 
                     //Create Vendor Bill
-                    let vbResult = createVendorBill(vbHeader, reduceValues, ucGLsettings, existingVbId, 7);
+                    let vbResult = createVendorBill(vbHeader, reduceValues, ucGLsettings, existingVbId, 7, invoiceTotal);
 
                     let invoiceRecId = invoiceResult.invoiceRecId;
                     let vbRecId = vbResult.vbRecId;
@@ -2059,27 +2061,31 @@ define(['N/search', 'N/record', 'N/runtime', 'N/format'],
         }
 
         /**
-         * Function to lookup the Document Number (tranid) of an invoice
+         * Function to lookup the Document Number (tranid) and total of an invoice
          * @param {Number} invoiceId - invoice internal id
          *
-         * @returns {String} invoice tranid
+         * @returns {Object} - {tranId, total}. total is null if not found
          */
-        const getInvoiceTranId = (invoiceId) => {
+        const getInvoiceData = (invoiceId) => {
 
-            let invoiceTranId;
+            let tranId;
+            let total = null;
 
             if (invoiceId) {
 
                 let invoiceLookup = search.lookupFields({
                     type: search.Type.INVOICE,
                     id: invoiceId,
-                    columns: ['tranid']
+                    columns: ['tranid', 'total']
                 });
 
-                invoiceTranId = invoiceLookup.tranid;
+                tranId = invoiceLookup.tranid;
+
+                let invoiceTotal = parseFloat(invoiceLookup.total);
+                total = (isNaN(invoiceTotal)) ? null : Math.abs(invoiceTotal);
             }
 
-            return invoiceTranId;
+            return {tranId, total};
         }
 
         /**
@@ -2292,10 +2298,11 @@ define(['N/search', 'N/record', 'N/runtime', 'N/format'],
          * @param {Array} ucGLsettings - Array of objects containing related GL Settings
          * @param {Number} existingVbId - Existing vendor bill record internal id
          * @param {Number} ucNum - Use Case number
-         * 
+         * @param {Number} invoiceTotal - (UC7 only) Total of the paired invoice. Any difference vs. the bill amount is added as a Tax Diff line
+         *
          * @returns {Number} - The internal ID of the created Invoice record
          */
-        const createVendorBill = (vbHeader, reduceValues, ucGLsettings, existingVbId, ucNum) => {
+        const createVendorBill = (vbHeader, reduceValues, ucGLsettings, existingVbId, ucNum, invoiceTotal) => {
 
             try {
 
@@ -2378,6 +2385,25 @@ define(['N/search', 'N/record', 'N/runtime', 'N/format'],
                             if (destDeptId) vbRecObj.setCurrentSublistValue({sublistId: 'expense', fieldId: 'department', value: destDeptId});
 
                             vbRecObj.commitLine({sublistId: 'expense'});
+
+                            //Logic for Tax Diff line. Invoice total includes tax, so add the difference to match the paired invoice
+                            if (invoiceTotal != null) {
+
+                                let taxDiffAmt = Math.round((invoiceTotal - totalAmt) * 100) / 100;
+                                log.debug('Reduce - Tax Diff', 'Invoice Total: ' + invoiceTotal + ' | VB Total: ' + totalAmt + ' | Tax Diff: ' + taxDiffAmt);
+
+                                if (taxDiffAmt != 0) {
+
+                                    vbRecObj.selectNewLine({sublistId: 'expense'});
+                                    vbRecObj.setCurrentSublistValue({sublistId: 'expense', fieldId: 'account', value: accountId});
+                                    vbRecObj.setCurrentSublistValue({sublistId: 'expense', fieldId: 'amount', value: taxDiffAmt});
+                                    vbRecObj.setCurrentSublistValue({sublistId: 'expense', fieldId: 'memo', value: 'Reimbursement for Beverage Sales - Tax Diff from Paired Beverage Company Transaction'});
+                                    vbRecObj.setCurrentSublistValue({sublistId: 'expense', fieldId: 'cseg_koa_cpg', value: destCpgId});
+                                    if (destDeptId) vbRecObj.setCurrentSublistValue({sublistId: 'expense', fieldId: 'department', value: destDeptId});
+
+                                    vbRecObj.commitLine({sublistId: 'expense'});
+                                }
+                            }
 
                         } else {
 
